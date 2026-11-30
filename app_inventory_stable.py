@@ -663,6 +663,8 @@ def _clear_scan_state() -> None:
         "product_name_reference_camera",
         "last_live_scan_value",
         "last_auto_stock_scan_token",
+        "receiving_transaction_id",
+        "scan_fields",
     ]:
         st.session_state.pop(key, None)
     for key in list(st.session_state.keys()):
@@ -715,12 +717,21 @@ def render_candidate_picker(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     return selected
 
 
+def stage_scan(code: str, details: dict[str, str], token: str) -> None:
+    """Resolve a scan for review without writing inventory."""
+    accept_detected_barcode(code)
+    st.session_state["scan_fields"] = details
+    st.session_state["receiving_transaction_id"] = uuid.uuid4().hex
+    st.session_state["selected_candidate_index"] = 0
+    st.session_state["lookup_candidates"] = resolve_barcode(code)
+
+
 def scan_tab() -> None:
     if st.session_state.pop("_scan_reset_pending", False):
         _clear_scan_state()
 
     st.subheader("📷 Σκανάρισμα barcode")
-    st.caption("Γνωστό barcode: αυτόματο +1. Νέο barcode: ελέγχεις προϊόν, λήξη και ποσότητα πριν την αποθήκευση.")
+    st.caption("Σκάναρε, έλεγξε προϊόν, λήξη και ποσότητα και πάτησε Αποθήκευση.")
     st.caption(f"Έκδοση εφαρμογής: {APP_VERSION}")
 
     if st.button("🧹 Καθαρισμός προηγούμενης σάρωσης", width="stretch"):
@@ -753,10 +764,8 @@ def scan_tab() -> None:
                 else:
                     st.session_state.pop("scan_fields", None)
                 if scan_token:
-                    result = auto_add_recognized_barcode(detected, scan_token, scan_fields=details)
-                    show_auto_add_result(result)
-                    if result["status"] == "unknown":
-                        st.info("Το barcode είναι νέο. Κάνε αντιστοίχιση προϊόντος μία φορά στην παρακάτω φόρμα.")
+                    stage_scan(detected, details, scan_token)
+                    st.success(f"Διαβάστηκε: {detected}. Έλεγξε πριν αποθηκεύσεις.")
                 else:
                     st.success(f"Διαβάστηκε: {detected}")
             elif live_value:
@@ -775,10 +784,8 @@ def scan_tab() -> None:
                 st.session_state["last_camera_hash"] = camera_hash
                 if detected:
                     accept_detected_barcode(detected)
-                    result = auto_add_recognized_barcode(detected, f"photo:{camera_hash}", scan_fields=st.session_state.get("scan_fields"))
-                    show_auto_add_result(result)
-                    if result["status"] == "unknown":
-                        st.info("Το barcode είναι νέο. Κάνε αντιστοίχιση προϊόντος μία φορά στην παρακάτω φόρμα.")
+                    stage_scan(detected, st.session_state.get("scan_fields") or {}, f"photo:{camera_hash}")
+                    st.success(f"Διαβάστηκε: {detected}. Έλεγξε πριν αποθηκεύσεις.")
                 else:
                     fallback = st.session_state.get("scan_debug", {}).get("ai_digit_fallback", {})
                     if fallback.get("reason") == "missing_openai_api_key":
@@ -799,6 +806,7 @@ def scan_tab() -> None:
         st.session_state["active_barcode"] = code
         st.session_state.pop("lookup_candidates", None)
         st.session_state.pop("scan_fields", None)
+        st.session_state.pop("receiving_transaction_id", None)
 
     with st.expander("🛠️ Διαγνωστικά barcode", expanded=False):
         st.write({
@@ -900,7 +908,11 @@ def scan_tab() -> None:
     if st.button("💾 Αποθήκευση", type="primary", width="stretch", key=f"save_{context}"):
         try:
             expiry_date = inventory_expiry_for_save(expiry_text, no_expiry)
+            if scan_fields.get("serial_number") and int(quantity) != 1:
+                raise ValueError("Συσκευασία με σειριακό αριθμό: ποσότητα 1.")
+            transaction_id = st.session_state.setdefault("receiving_transaction_id", uuid.uuid4().hex)
             save_inventory_item(
+                transaction_id=transaction_id,
                 code=code,
                 product_name=product_name,
                 quantity=int(quantity),
