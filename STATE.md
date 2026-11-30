@@ -71,3 +71,6 @@ Current main version 2026.11.23.1; recent CI successful (45892882023, 4589288194
 
 ### 2026-11-30 — implementation started
 User approved roadmap; core acceptance: save a Lierac product once, then immediately find by brand/name/barcode locally with stock, location and expiry. Draft PR #33 feature/fast-safe-receiving stages live/photo scans for review instead of auto-add, resolves local-first, adds receiving retry ID and serial quantity guard, plus focused test. Commits 699992a and 9009046. CI pending; review stale scanner reruns/reset and stable retry semantics, expiry format preserving exact GS1 date, catalogue persistence and Lierac search regression before merge. No production stock changed.
+
+### User clarification — 2026-11-30
+Lierac is only an illustrative example, not a special-case requirement. Search and persistence must work generically for every brand and product, including unknown/new brands, by name, brand and barcode, with stock/location/expiry. Regression tests should cover multiple brands, case-insensitive partial queries and newly saved products; no hardcoded brand whitelist as a search requirement.
