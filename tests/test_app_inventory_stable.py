@@ -653,3 +653,17 @@ def test_manual_catalog_product_rejects_duplicate_barcode(monkeypatch):
     monkeypatch.setattr(app.base_db, "ensure_worksheet", lambda *args: FakeSheet())
     with pytest.raises(ValueError, match="υπάρχει ήδη"):
         app.create_manual_catalog_product(barcode="5201234567890", product_name="NEW")
+
+
+def test_stage_scan_resolves_product_without_stock_write(monkeypatch):
+    import app_inventory_stable as stable
+    monkeypatch.setattr(stable.st, "session_state", {})
+    monkeypatch.setattr(stable, "resolve_barcode", lambda code: [{"product_name": "Lierac", "brand": "LIERAC"}])
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Scan must not write stock")
+    monkeypatch.setattr(stable, "save_inventory_item", forbidden)
+    monkeypatch.setattr(stable, "auto_add_recognized_barcode", forbidden)
+    stable.stage_scan("123", {"code": "123", "expiry_date": "2028-04-30"}, "event")
+    assert stable.st.session_state["lookup_candidates"][0]["brand"] == "LIERAC"
+    assert stable.st.session_state["scan_fields"]["expiry_date"] == "2028-04-30"
+    assert stable.st.session_state["receiving_transaction_id"]
